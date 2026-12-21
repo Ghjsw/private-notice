@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>公告管理</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f2;color:#193831;font:16px/1.65 system-ui,sans-serif}
+main{max-width:740px;margin:6vh auto;padding:20px}
+section,form{background:white;border:1px solid #dce4dd;border-radius:18px;padding:clamp(18px,5vw,36px)}
+h1{font-size:28px;margin:0 0 20px}
+p{color:#526961;font-size:14px}
+input,textarea,button{font:inherit;padding:10px 14px;border:1px solid #bdcec9;border-radius:9px}
+input,textarea{width:100%;margin:10px 0 14px;color:inherit}
+textarea{resize:vertical;min-height:220px}
+button{background:#1a6555;color:white;border:none;cursor:pointer;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.secondary{color:#185847;background:#ebf3ef}
+#logout{float:right}
+#status{color:#205846;font-weight:600}
+div{display:flex;gap:10px;flex-wrap:wrap}
+</style>
+<main>
+<button id="logout" class="secondary" hidden>退出</button>
+<h1>公告管理</h1>
+<form id="login">
+<label>管理密钥<input type="password" id="password" autocomplete="current-password" required></label>
+<button>进入管理页</button>
+</form>
+<section hidden id="panel">
+<label>公告正文<textarea maxlength="20000" id="body" placeholder="输入使用说明，支持换行"></textarea></label>
+<p>修改正文并保存后，旧链接全部失效。已打开的页面可能显示至倒计时结束。</p>
+<div><button class="secondary" id="save">保存公告</button><button id="issue">生成 2 分钟链接</button></div>
+<aside hidden id="result">
+<p>请直接复制发给收件人。首次打开会绑定浏览器并开始计时。</p>
+<input aria-label="新链接" readonly id="url">
+<button id="copy">复制链接</button>
+</aside>
+</section>
+<p role="status" id="status"></p>
+</main>
+<script src="config.js"></script>
+<script type="module">
+const $ = id=>document.getElementById(id)
+let password="",saved="",busy=false
+function refresh(){
+ $("save").disabled=busy||!$("body").value.trim()||saved===$("body").value
+ $("issue").disabled=busy||!saved||saved!==$("body").value
+ $("body").readOnly=busy
+ $("login").querySelector("button").disabled=busy
+}
+async function run(action){
+ if(busy)return
+ busy=true
+ refresh()
+ $("result").hidden=true
+ $("status").textContent="处理中…"
+ try{
+  const text=$("body").value
+  const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({action,text,password:password||$("password").value.trim()})})
+  if(!response.ok)throw Error(response.status===403?"管理密钥不正确":response.status===409?"公告已更改，请重新登录读取最新内容。":"请求失败，请稍后再试。")
+  const data=await response.json()
+  if(action==="read"){
+   password=$("password").value.trim()
+   $("password").value=""
+   $("login").hidden=true
+   $("logout").hidden=$("panel").hidden=false
+   saved=$("body").value=data.text
+   $("status").textContent=saved?"":"请先填写并保存公告。"
+  }else if(action==="save"){
+   saved=text
+   $("status").textContent="已保存，可以生成新链接。"
+  }else{
+   $("url").value=new URL("./#key="+data.key,location.href).href
+   $("result").hidden=false
+   $("status").textContent="链接已生成，尚未开始计时。"
+  }
+ }catch(e){$("status").textContent=e.message}
+ finally{busy=false;refresh()}
+}
+$("login").onsubmit=e=>{e.preventDefault();run("read")}
+$("save").onclick=()=>{if(!saved||confirm("保存后所有旧链接将失效，继续吗？"))run("save")}
+$("issue").onclick=()=>run("issue")
+$("logout").onclick=()=>location.reload()
+$("body").oninput=()=>{$("status").textContent="";$("result").hidden=true;refresh()}
+$("copy").onclick=async()=>{
+ try{await navigator.clipboard.writeText($("url").value);$("status").textContent="已复制链接。"}
+ catch{$("url").select();$("status").textContent="请手动复制已选中的链接。"}
+}
+addEventListener("pagehide",()=>{password=saved=$("body").value=$("url").value="";$("panel").hidden=true})
+addEventListener("pageshow",e=>{if(e.persisted)location.reload()})
+</script>
+</html>
