@@ -35,7 +35,7 @@ div{display:flex;gap:10px;flex-wrap:wrap}
 <div><button class="secondary" id="save">保存公告</button><button id="issue">生成 2 分钟链接</button></div>
 <aside hidden id="result">
 <p>请直接复制发给收件人。首次打开会绑定浏览器并开始计时。</p>
-<input aria-label="新链接" readonly id="url">
+<input aria-label="购买使用说明及链接" readonly id="url">
 <button id="copy">复制链接</button>
 </aside>
 </section>
@@ -82,7 +82,7 @@ async function run(action){
    saved=text
    $("status").textContent="已保存，可以生成新链接。"
   }else{
-   $("url").value=new URL("./#key="+data.key,location.href).href
+   $("url").value="购买使用说明："+new URL("./#key="+data.key,location.href).href
    $("result").hidden=false
    $("status").textContent="链接已生成，尚未开始计时。"
   }
@@ -95,7 +95,7 @@ $("issue").onclick=()=>run("issue")
 $("logout").onclick=()=>location.reload()
 $("body").oninput=()=>{$("status").textContent="";$("result").hidden=true;refresh()}
 $("copy").onclick=async()=>{
- try{await navigator.clipboard.writeText($("url").value);$("status").textContent="已复制链接。"}
+ try{await navigator.clipboard.writeText($("url").value);$("status").textContent="已复制购买使用说明及链接。"}
  catch{$("url").select();$("status").textContent="请手动复制已选中的链接。"}
 }
 addEventListener("pagehide",()=>{password=saved=$("body").value=$("url").value="";$("panel").hidden=true})
