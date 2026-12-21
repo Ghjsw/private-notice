@@ -32,7 +32,14 @@ let timer, revision = 0
 function clear(title, text = "") {
   clearInterval(timer)
   find("h1").textContent = title
-  find("p").textContent = text
+  const body = find("p")
+  body.replaceChildren()
+  text.split(/\*\*([^*\n]+)\*\*/g).forEach((part, i) => {
+    if (i % 2 === 0) return body.append(part)
+    const strong = document.createElement("strong")
+    strong.textContent = part
+    body.append(strong)
+  })
   find("time").textContent = ""
   bar.hidden = true
 }
