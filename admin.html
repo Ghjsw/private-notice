@@ -44,6 +44,14 @@ div{display:flex;gap:10px;flex-wrap:wrap}
 <script src="config.js"></script>
 <script type="module">
 const $ = id=>document.getElementById(id)
+function fillKey(){
+ const params=new URLSearchParams(location.hash.slice(1))
+ if(!params.has("key"))return
+ history.replaceState(null,"",location.pathname+location.search)
+ if(!$("login").hidden)$("password").value=params.get("key").trim()
+}
+fillKey()
+addEventListener("hashchange",fillKey)
 let password="",saved="",busy=false
 function refresh(){
  $("save").disabled=busy||!$("body").value.trim()||saved===$("body").value
