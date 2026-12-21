@@ -45,7 +45,7 @@ function clear(title, text = "") {
   clearInterval(timer)
   find("h1").textContent = title
   const body = find("p")
-  body.replaceChildren()
+  body.textContent = ""
   text.split(/\*\*([^*\n]+)\*\*/g).forEach((part, i) => {
     if (i % 2 === 0) return body.append(part)
     const strong = document.createElement("strong")
@@ -55,42 +55,87 @@ function clear(title, text = "") {
   find("time").textContent = ""
   bar.hidden = true
 }
-async function verify(body, version) {
-  const routes = [endpoint, "https://ghjsw-notice-api.pages.dev/"]
-  if (sessionStorage.getItem("noticeRoute") === routes[1]) routes.reverse()
-  for (const [i,url] of routes.entries()) {
-    const controller = new AbortController()
-    const deadline = setTimeout(() => controller.abort(), i ? 8500 : 3500)
+const primary = typeof endpoint === "string" ? endpoint : "https://ghjsw-private-notice.private-notice.workers.dev"
+const backup = "https://ghjsw-notice-api.pages.dev/"
+let preferred = primary
+function credential(name) {
+  for (const store of ["localStorage","sessionStorage"]) {
     try {
-      const start = performance.now()
-      const response = await fetch(url, {
-        method:"POST", signal:controller.signal, redirect:"error", body,cache:"no-store"
-      })
-      const data = await response.json()
-      if (![200,403,410].includes(response.status)) throw Error()
-      sessionStorage.setItem("noticeRoute",url)
-      return {response,data,start}
-    } catch (error) {
-      if (i || version !== revision) throw error
-      clear("正在切换验证线路…")
-    } finally {
-      clearTimeout(deadline)
-    }
+      const storage = window[store]
+      let value = storage.getItem(name)
+      if (!value) {
+        const random = crypto.getRandomValues(new Uint8Array(32))
+        value = Array.from(random,b=>b.toString(16).padStart(2,"0")).join("")
+        storage.setItem(name,value)
+      }
+      if (storage.getItem(name) !== value) continue
+      if (name === "notice:check") storage.removeItem(name)
+      return {value,mode:store === "localStorage" ? "正常" : "仅当前标签页可用"}
+    } catch {}
   }
+  return {mode:"不可用，请允许网站存储后重试"}
+}
+async function requestRoute(url, body, timeout) {
+  const controller = new AbortController()
+  const deadline = setTimeout(() => controller.abort(), timeout)
+  const start = performance.now()
+  try {
+    const response = await fetch(url, {
+      method:"POST",signal:controller.signal,redirect:"error",body,cache:"no-store"
+    })
+    if (![200,403,410].includes(response.status)) return {error:"HTTP " + response.status}
+    const data = await response.json()
+    if (!data || (response.ok && (!Number.isFinite(data.remaining) || typeof data.notice !== "string")))
+      return {error:"响应内容异常"}
+    return {response,data,start}
+  } catch (e) {
+    return {error:controller.signal.aborted ? "超时" : e.name === "SyntaxError" ? "响应格式异常" : "连接失败"}
+  } finally {
+    clearTimeout(deadline)
+  }
+}
+async function diagnose(version) {
+  const lines = ["浏览器存储　" + credential("notice:check").mode, "主线路　检测中…","备用线路　检测中…"]
+  const render = () => clear("公告连接检测",lines.join("\n"))
+  render()
+  await Promise.all([primary,backup].map(async (url,i)=>{
+    const result = await requestRoute(url,"{}",10000)
+    if (version !== revision) return
+    lines[i+1] = (i ? "备用线路　" : "主线路　") +
+      (result.response && result.response.status === 403 ? "正常" : result.error || "响应异常")
+    render()
+  }))
+  if (version === revision) find("button").hidden = false
+}
+async function verify(body, version) {
+  const routes = preferred === primary ? [primary,backup] : [backup,primary]
+  const errors = []
+  for (const [i,url] of routes.entries()) {
+    const result = await requestRoute(url,body,i ? 8500 : 3500)
+    if (version !== revision) return
+    if (!result.error) {
+      preferred = url
+      return result
+    }
+    errors.push((url === primary ? "主线路" : "备用线路") + "：" + result.error)
+    if (!i) clear("正在切换验证线路…")
+  }
+  clear("两条验证线路均未成功",errors.join("\n")+"\n请在当前浏览器切换网络后重试。")
+  find("button").hidden = false
 }
 async function load() {
   const version = ++revision
   clear("正在验证链接…")
   const key = new URLSearchParams(location.hash.slice(1)).get("key")
-  if (!/^[a-f0-9]{64}$/.test(key)) return clear("请使用完整的邀请链接")
   try {
-    const name = "notice:" + key
-    if (!localStorage.getItem(name)) {
-      const random = crypto.getRandomValues(new Uint8Array(32))
-      localStorage.setItem(name, Array.from(random,b=>b.toString(16).padStart(2,"0")).join(""))
-    }
-    const {response,data,start} = await verify(JSON.stringify({key,browser:localStorage.getItem(name)}),version)
-    if (version !== revision) return
+    if (!key && location.search === "?check=1") return await diagnose(version)
+    if (!/^[a-f0-9]{64}$/.test(key)) return clear("请使用完整的邀请链接")
+    const {value:browser,mode} = credential("notice:" + key)
+    if (!browser) return clear("浏览器存储不可用",mode)
+    if (mode !== "正常") find("small").textContent = "请保留当前标签页，关闭后无法再次打开。"
+    const result = await verify(JSON.stringify({key,browser}),version)
+    if (version !== revision || !result) return
+    const {response,data,start} = result
     if (response.status === 403) return clear("链接无效或已在其他浏览器打开")
     if (response.status === 410) return clear("链接已过期","请联系发送者获取新链接。")
     if (!response.ok || !Number.isFinite(data.remaining)) throw Error()
@@ -107,7 +152,7 @@ async function load() {
     tick()
   } catch (error) {
     if (version !== revision) return
-    clear(error.name === "AbortError" ? "验证超时" : "暂时无法验证","请在当前浏览器重试，或切换 Wi-Fi 和移动网络后再试。")
+    clear("浏览器运行异常","请更新浏览器后重试。错误类型：" + error.name)
     find("button").hidden = false
   }
 }
