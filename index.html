@@ -55,8 +55,8 @@ function clear(title, text = "") {
   find("time").textContent = ""
   bar.hidden = true
 }
-const primary = typeof endpoint === "string" ? endpoint : "https://ghjsw-private-notice.private-notice.workers.dev"
-const backup = "https://ghjsw-notice-api.pages.dev/"
+const backup = typeof endpoint === "string" ? endpoint : "https://ghjsw-private-notice.private-notice.workers.dev"
+const primary = "https://ghjsw-notice-api.pages.dev/"
 let preferred = primary
 function credential(name) {
   for (const store of ["localStorage","sessionStorage"]) {
@@ -95,13 +95,13 @@ async function requestRoute(url, body, timeout) {
   }
 }
 async function diagnose(version) {
-  const lines = ["浏览器存储　" + credential("notice:check").mode, "主线路　检测中…","备用线路　检测中…"]
+  const lines = ["浏览器存储　" + credential("notice:check").mode, "主线路（Pages）　检测中…","备用线路（Workers）　检测中…"]
   const render = () => clear("公告连接检测",lines.join("\n"))
   render()
   await Promise.all([primary,backup].map(async (url,i)=>{
     const result = await requestRoute(url,"{}",10000)
     if (version !== revision) return
-    lines[i+1] = (i ? "备用线路　" : "主线路　") +
+    lines[i+1] = (i ? "备用线路（Workers）　" : "主线路（Pages）　") +
       (result.response && result.response.status === 403 ? "正常" : result.error || "响应异常")
     render()
   }))
@@ -111,7 +111,7 @@ async function verify(body, version) {
   const routes = preferred === primary ? [primary,backup] : [backup,primary]
   const errors = []
   for (const [i,url] of routes.entries()) {
-    const result = await requestRoute(url,body,i ? 8500 : 3500)
+    const result = await requestRoute(url,body,url === primary ? 8500 : 3500)
     if (version !== revision) return
     if (!result.error) {
       preferred = url
