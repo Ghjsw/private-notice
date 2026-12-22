@@ -34,7 +34,7 @@ div{display:flex;gap:10px;flex-wrap:wrap}
 <p>修改正文并保存后，旧链接全部失效。已打开的页面可能显示至倒计时结束。</p>
 <div><button class="secondary" id="save">保存公告</button><button id="issue">生成 2 分钟链接</button></div>
 <aside hidden id="result">
-<p>请直接复制发给收件人。首次打开会绑定浏览器并开始计时。</p>
+<p>收件人首次打开链接时才会绑定浏览器并开始计时。</p>
 <input aria-label="购买使用说明及链接" readonly id="url">
 <button id="copy">复制链接</button>
 </aside>
@@ -85,6 +85,29 @@ async function send(action, body){
   }finally{clearTimeout(deadline)}
  }
 }
+function invitation(key){
+ return "购买使用说明："+new URL("./#key="+key,location.href).href
+}
+async function autoCopy(request){
+ // Start the clipboard write during the click so Safari retains user activation.
+ if(typeof ClipboardItem==="function" && navigator.clipboard?.write){
+  const content=request.then(({response,data})=>{
+   if(!response.ok)throw Error()
+   return new Blob([invitation(data.key)],{type:"text/plain"})
+  })
+  content.catch(()=>{})
+  try{
+   await navigator.clipboard.write([new ClipboardItem({"text/plain":content})])
+   return true
+  }catch{}
+ }
+ try{
+  const {response,data}=await request
+  if(!response.ok)return false
+  await navigator.clipboard.writeText(invitation(data.key))
+  return true
+ }catch{return false}
+}
 async function run(action){
  if(busy)return
  busy=true
@@ -94,12 +117,15 @@ async function run(action){
  try{
   const text=$("body").value
   const token=password||$("password").value.trim()
-  const {response,data}=await send(action,JSON.stringify({action,text,password:token}))
+  const request=send(action,JSON.stringify({action,text,password:token}))
+  const copied=action==="issue" && autoCopy(request)
+  const {response,data}=await request
   if(!response.ok)throw Error(response.status===403?"管理密钥不正确":response.status===409?"公告已更改，请重新登录读取最新内容。":"请求失败，请稍后再试。")
   if(action==="read"){
    password=token
    $("password").value=""
    $("login").hidden=true
+   $("result").before($("status"))
    $("logout").hidden=$("panel").hidden=false
    saved=$("body").value=data.text
    $("status").textContent=saved?"":"请先填写并保存公告。"
@@ -107,9 +133,12 @@ async function run(action){
    saved=text
    $("status").textContent="已保存，可以生成新链接。"
   }else{
-   $("url").value="购买使用说明："+new URL("./#key="+data.key,location.href).href
+   $("url").value=invitation(data.key)
    $("result").hidden=false
-   $("status").textContent="链接已生成，尚未开始计时。"
+   $("copy").disabled=true
+   $("status").textContent="链接已生成，正在复制…"
+   $("status").textContent=await copied ? "复制成功，已复制购买使用说明及链接。" : "链接已生成，自动复制失败，请点击「复制链接」。"
+   $("copy").disabled=false
   }
  }catch(e){$("status").textContent=e.message}
  finally{busy=false;refresh()}
@@ -120,7 +149,7 @@ $("issue").onclick=()=>run("issue")
 $("logout").onclick=()=>location.reload()
 $("body").oninput=()=>{$("status").textContent="";$("result").hidden=true;refresh()}
 $("copy").onclick=async()=>{
- try{await navigator.clipboard.writeText($("url").value);$("status").textContent="已复制购买使用说明及链接。"}
+ try{await navigator.clipboard.writeText($("url").value);$("status").textContent="复制成功，已复制购买使用说明及链接。"}
  catch{$("url").select();$("status").textContent="请手动复制已选中的链接。"}
 }
 addEventListener("pagehide",()=>{password=saved=$("body").value=$("url").value="";$("panel").hidden=true})
