@@ -59,6 +59,32 @@ function refresh(){
  $("body").readOnly=busy
  $("login").querySelector("button").disabled=busy
 }
+const pages = "https://ghjsw-notice-api.pages.dev/"
+let active = pages
+async function send(action, body){
+ const routes = action==="read" && typeof endpoint==="string" ? [pages,endpoint] : [active]
+ for(const [i,url] of routes.entries()){
+  const controller=new AbortController()
+  const deadline=setTimeout(()=>controller.abort(),action==="read"?7000:12000)
+  try{
+   const response=await fetch(url,{method:"POST",body,signal:controller.signal,
+    redirect:"error",cache:"no-store",credentials:"omit"})
+   if(response.status>=500)throw Error()
+   const data=await response.json()
+   if(response.ok && (action==="read" && typeof data.text!=="string" ||
+      action==="issue" && !/^[a-f0-9]{64}$/.test(data.key)))throw Error()
+   if(response.ok)active=url
+   return {response,data}
+  }catch{
+   if(i+1<routes.length){
+    $("status").textContent="正在切换登录线路…"
+    continue
+   }
+   if(action!=="read")throw Error("未收到服务器确认，请重新登录核对公告后再操作。")
+   throw Error("登录连接失败，请检查网络后重试。")
+  }finally{clearTimeout(deadline)}
+ }
+}
 async function run(action){
  if(busy)return
  busy=true
@@ -67,12 +93,11 @@ async function run(action){
  $("status").textContent="处理中…"
  try{
   const text=$("body").value
-  const response=await fetch(endpoint,{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({action,text,password:password||$("password").value.trim()})})
+  const token=password||$("password").value.trim()
+  const {response,data}=await send(action,JSON.stringify({action,text,password:token}))
   if(!response.ok)throw Error(response.status===403?"管理密钥不正确":response.status===409?"公告已更改，请重新登录读取最新内容。":"请求失败，请稍后再试。")
-  const data=await response.json()
   if(action==="read"){
-   password=$("password").value.trim()
+   password=token
    $("password").value=""
    $("login").hidden=true
    $("logout").hidden=$("panel").hidden=false
